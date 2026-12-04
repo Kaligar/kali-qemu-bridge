@@ -2,6 +2,13 @@
 set -euo pipefail
 
 KALI_ALIAS="${KALI_ALIAS:-kali}"
+OPEN_BROWSER=1
+
+if [ "${1:-}" = "--no-browser" ]; then
+    OPEN_BROWSER=0
+    shift
+fi
+
 PORT="${1:-8080}"
 
 if ! ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
@@ -16,6 +23,10 @@ if ! ss -tln | grep -q "127.0.0.1:${PORT} "; then
         -L "127.0.0.1:${PORT}:127.0.0.1:${PORT}" "$KALI_ALIAS"
 else
     echo "[*] Túnel en 127.0.0.1:${PORT} ya activo."
+fi
+
+if [ "$OPEN_BROWSER" -eq 1 ] && command -v kali-browser >/dev/null 2>&1; then
+    (sleep 4 && kali-browser burp "$PORT") >/dev/null 2>&1 &
 fi
 
 echo "[*] Lanzando Burp Suite en ${KALI_ALIAS} (proxy local en 127.0.0.1:${PORT})..."

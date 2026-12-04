@@ -2,20 +2,35 @@
 set -euo pipefail
 
 KALI_ALIAS="${KALI_ALIAS:-kali}"
+OPEN_BROWSER=1
 
 usage() {
     cat <<'EOF'
-Uso: kali-tunnel <accion> [args...]
+Uso: kali-tunnel [--no-browser] <accion> [args...]
 
 Acciones:
-  socks [puerto]                   Túnel SOCKS5 dinámico en 127.0.0.1:<puerto> (defecto: 1080)
+  socks [puerto]                   Túnel SOCKS5 en 127.0.0.1:<puerto> (defecto: 1080) + abre Firefox preconfigurado
   local <puerto_local> <dst:port>  Túnel local (-L) a través de Kali
   remote <puerto_kali> <dst:port>  Túnel inverso (-R) exponiendo un puerto local en Kali
-  jump <user@host> [puerto_socks]  Salto doble Host -> Kali -> <host> con SOCKS5 (defecto: 1081)
+  jump <user@host> [puerto_socks]  Salto doble Host -> Kali -> <host> (defecto: 1081) + abre Firefox preconfigurado
   vpn <subred/cidr> [subred...]    Enruta subredes completas por Kali usando sshuttle
   list                             Muestra túneles SSH/autossh activos
   stop                             Detiene los túneles autossh de kali-tunnel
+
+Opciones:
+  --no-browser                     Solo abre el túnel, sin lanzar Firefox automáticamente
 EOF
+}
+
+if [ "${1:-}" = "--no-browser" ]; then
+    OPEN_BROWSER=0
+    shift
+fi
+
+ensure_kali() {
+    if ! ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
+        kali-run true
+    fi
 }
 
 cmd="${1:-}"
@@ -24,24 +39,34 @@ shift || true
 case "$cmd" in
     socks)
         port="${1:-1080}"
-        AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
-            -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
-            -o "ExitOnForwardFailure=yes" \
-            -D "127.0.0.1:${port}" "$KALI_ALIAS"
-        echo "[+] Proxy SOCKS5 activo en 127.0.0.1:${port} (vía ${KALI_ALIAS})"
+        ensure_kali
+        if ! ss -tln | grep -q "127.0.0.1:${port} "; then
+            AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
+                -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
+                -o "ExitOnForwardFailure=yes" \
+                -D "127.0.0.1:${port}" "$KALI_ALIAS"
+            echo "[+] Proxy SOCKS5 activo en 127.0.0.1:${port} (vía ${KALI_ALIAS})"
+        else
+            echo "[*] Proxy SOCKS5 en 127.0.0.1:${port} ya estaba activo."
+        fi
+        if [ "$OPEN_BROWSER" -eq 1 ] && command -v kali-browser >/dev/null 2>&1; then
+            kali-browser socks "$port"
+        fi
         ;;
     local)
         lport="${1:?Falta puerto local}"
         dest="${2:?Falta destino host:puerto}"
+        ensure_kali
         AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
             -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
             -o "ExitOnForwardFailure=yes" \
             -L "127.0.0.1:${lport}:${dest}" "$KALI_ALIAS"
-        echo "[+] Túnel local activo: 127.0.0.1:${lport} -> ${dest} (vía ${KALI_ALIAS})"
+        echo "[+] Túnel local activo: http://127.0.0.1:${lport} -> ${dest} (vía ${KALI_ALIAS})"
         ;;
     remote)
         rport="${1:?Falta puerto en Kali}"
         dest="${2:?Falta destino local host:puerto}"
+        ensure_kali
         AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
             -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
             -o "ExitOnForwardFailure=yes" \
@@ -51,17 +76,26 @@ case "$cmd" in
     jump)
         target="${1:?Falta usuario@host_salto}"
         port="${2:-1081}"
-        AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
-            -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
-            -o "ExitOnForwardFailure=yes" \
-            -J "$KALI_ALIAS" -D "127.0.0.1:${port}" "$target"
-        echo "[+] Salto Host -> ${KALI_ALIAS} -> ${target} activo (SOCKS5 en 127.0.0.1:${port})"
+        ensure_kali
+        if ! ss -tln | grep -q "127.0.0.1:${port} "; then
+            AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
+                -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
+                -o "ExitOnForwardFailure=yes" \
+                -J "$KALI_ALIAS" -D "127.0.0.1:${port}" "$target"
+            echo "[+] Salto Host -> ${KALI_ALIAS} -> ${target} activo (SOCKS5 en 127.0.0.1:${port})"
+        else
+            echo "[*] Túnel en 127.0.0.1:${port} ya estaba activo."
+        fi
+        if [ "$OPEN_BROWSER" -eq 1 ] && command -v kali-browser >/dev/null 2>&1; then
+            kali-browser socks "$port"
+        fi
         ;;
     vpn)
         if [ $# -lt 1 ]; then
             echo "Indica al menos una subred CIDR, ej: kali-tunnel vpn 10.10.0.0/16" >&2
             exit 1
         fi
+        ensure_kali
         exec sshuttle -r "$KALI_ALIAS" "$@"
         ;;
     list)

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROFILE_BASE="${XDG_CACHE_HOME:-$HOME/.cache}/kali-browser"
+
+usage() {
+    cat <<'EOF'
+Uso: kali-browser <modo> [args...]
+
+Abre una ventana aislada de Firefox ya preconfigurada con el proxy (sin tocar tu Firefox normal ni usar FoxyProxy):
+
+Modos:
+  socks [puerto] [url]            Navega por proxy SOCKS5 127.0.0.1:<puerto> (defecto: 1080)
+  burp [puerto] [url]             Navega por proxy HTTP/HTTPS de Burp 127.0.0.1:<puerto> (defecto: 8080)
+  jump <user@host> [puerto] [url] Abre salto Host->Kali->host y navega por su SOCKS5 (defecto: 1081)
+
+Ejemplos:
+  kali-browser socks
+  kali-browser socks 1081 http://127.0.0.1:8000
+  kali-browser burp 8080
+  kali-browser jump root@10.10.10.5 1081
+EOF
+}
+
+write_common_prefs() {
+    local user_js="$1"
+    cat >"$user_js" <<'EOF'
+// Perfil aislado generado por kali-browser
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("datareporting.policy.firstRunURL", "");
+user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+user_pref("browser.aboutwelcome.enabled", false);
+// Desactiva DoH para que el DNS pase por Kali / el salto SSH
+user_pref("network.trr.mode", 5);
+// Permite resolver nombres internos cortos y localhost a través del proxy
+user_pref("browser.fixup.dns_first_for_single_words", true);
+user_pref("network.proxy.allow_hijacking_localhost", true);
+user_pref("network.proxy.no_proxies_on", "");
+user_pref("network.proxy.type", 1);
+EOF
+}
+
+launch_firefox() {
+    local profile_dir="$1"
+    local url="${2:-}"
+    mkdir -p "$profile_dir"
+    if [ -n "$url" ]; then
+        nohup firefox --no-remote --profile "$profile_dir" "$url" >/dev/null 2>&1 &
+    else
+        nohup firefox --no-remote --profile "$profile_dir" >/dev/null 2>&1 &
+    fi
+    disown 2>/dev/null || true
+}
+
+mode="${1:-socks}"
+shift || true
+
+case "$mode" in
+    socks)
+        port="${1:-1080}"
+        url="${2:-}"
+        if ! ss -tln | grep -q "127.0.0.1:${port} "; then
+            if [ "$port" = "1080" ] && command -v kali-tunnel >/dev/null 2>&1; then
+                kali-tunnel --no-browser socks "$port"
+            else
+                echo "[!] Aviso: no hay ningún túnel escuchando todavía en 127.0.0.1:${port}." >&2
+            fi
+        fi
+        pdir="${PROFILE_BASE}/socks-${port}"
+        mkdir -p "$pdir"
+        write_common_prefs "${pdir}/user.js"
+        cat >>"${pdir}/user.js" <<EOF
+user_pref("network.proxy.socks", "127.0.0.1");
+user_pref("network.proxy.socks_port", ${port});
+user_pref("network.proxy.socks_version", 5);
+user_pref("network.proxy.socks_remote_dns", true);
+user_pref("network.proxy.http", "");
+user_pref("network.proxy.http_port", 0);
+user_pref("network.proxy.ssl", "");
+user_pref("network.proxy.ssl_port", 0);
+EOF
+        echo "[+] Abriendo Firefox aislado con SOCKS5 127.0.0.1:${port} (DNS remoto activado)..."
+        launch_firefox "$pdir" "$url"
+        ;;
+    burp)
+        port="${1:-8080}"
+        url="${2:-http://burpsuite}"
+        pdir="${PROFILE_BASE}/burp-${port}"
+        mkdir -p "$pdir"
+        write_common_prefs "${pdir}/user.js"
+        cat >>"${pdir}/user.js" <<EOF
+user_pref("network.proxy.http", "127.0.0.1");
+user_pref("network.proxy.http_port", ${port});
+user_pref("network.proxy.ssl", "127.0.0.1");
+user_pref("network.proxy.ssl_port", ${port});
+user_pref("network.proxy.share_proxy_settings", true);
+user_pref("network.proxy.socks", "");
+user_pref("network.proxy.socks_port", 0);
+EOF
+        echo "[+] Abriendo Firefox aislado con proxy HTTP/HTTPS Burp 127.0.0.1:${port}..."
+        launch_firefox "$pdir" "$url"
+        ;;
+    jump)
+        target="${1:?Falta usuario@host_salto}"
+        port="${2:-1081}"
+        url="${3:-}"
+        kali-tunnel --no-browser jump "$target" "$port"
+        exec "$0" socks "$port" "$url"
+        ;;
+    -h|--help)
+        usage
+        ;;
+    *)
+        usage
+        exit 1
+        ;;
+esac

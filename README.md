@@ -10,7 +10,8 @@ Despliegue automático e idempotente para conectar un host **Arch / CachyOS** co
   - `Host → Kali`: `ssh kali`
   - `Kali → Host`: `ssh cachy`
   - Saltos encadenados (`ssh -J kali ...` / `ssh -J cachy ...`).
-- **Apps gráficas de Kali en el host**: `kali-run <app>` (por X11 Forwarding o `--xpra`) y `kali-burp` (túnel `autossh` en `127.0.0.1:8080` + ventana de Burp Suite corriendo en Kali).
+- **Apps gráficas de Kali en el host**: `kali-run <app>` (por X11 Forwarding o `--xpra`) y `kali-burp` (túnel `autossh` en `127.0.0.1:8080` + ventana de Burp Suite corriendo en Kali + Firefox aislado ya apuntando al proxy).
+- **Navegador preconfigurado sin FoxyProxy**: `kali-browser` abre un perfil aislado de Firefox ya configurado con SOCKS5 (DNS remoto activado, DoH desactivado y soporte para `localhost` remoto) o proxy HTTP/HTTPS de Burp, sin modificar tu navegador diario.
 - **Gestor de túneles a la mano**: `kali-tunnel` para SOCKS5 (`-D`), túnel local (`-L`), túnel inverso (`-R`), salto doble (`-J`) y enrutado de subredes (`sshuttle`).
 
 ## Estructura del repositorio
@@ -18,9 +19,10 @@ Despliegue automático e idempotente para conectar un host **Arch / CachyOS** co
 ```text
 .
 ├── bin/
-│   ├── kali-burp                  # Túnel autossh :8080 + Burp Suite remoto en Kali
+│   ├── kali-browser               # Abre Firefox aislado ya preconfigurado con el proxy SOCKS5/Burp
+│   ├── kali-burp                  # Túnel autossh :8080 + Burp Suite remoto + Firefox preconfigurado
 │   ├── kali-run                   # Ejecuta cualquier app GUI/CLI de Kali en el host
-│   └── kali-tunnel                # Gestor rápido de túneles SSH y sshuttle
+│   └── kali-tunnel                # Gestor rápido de túneles SSH/saltos + apertura automática de navegador
 ├── scripts/
 │   ├── setup-host.sh              # Aprovisiona Arch/CachyOS (paquetes, libvirt, sshd, ~/.ssh)
 │   └── setup-kali.sh              # Aprovisiona Kali (sshd X11/TCP, IP fija NM, llave inversa)
@@ -57,7 +59,7 @@ Despliegue automático e idempotente para conectar un host **Arch / CachyOS** co
 ## Comandos incluidos
 
 ```bash
-# Abrir Burp Suite corriendo en Kali + túnel proxy en 127.0.0.1:8080
+# Abrir Burp Suite corriendo en Kali + túnel :8080 + Firefox aislado ya apuntando a Burp
 kali-burp
 
 # Abrir cualquier app GUI o CLI de Kali en tu escritorio
@@ -65,14 +67,20 @@ kali-run wireshark
 kali-run firefox-esr
 kali-run --xpra burpsuite
 
-# Túneles y saltos
-kali-tunnel socks 1080                      # Proxy SOCKS5 dinámico (-D 1080)
+# Túneles y saltos (socks y jump abren Firefox preconfigurado automáticamente; usa --no-browser para solo túnel)
+kali-tunnel socks 1080                      # Proxy SOCKS5 (-D 1080) + abre Firefox por Kali
+kali-tunnel jump usuario@bastion 1081       # Salto Host -> Kali -> bastion + abre Firefox por el salto
 kali-tunnel local 8080 127.0.0.1:8080       # Túnel local (-L)
 kali-tunnel remote 9000 127.0.0.1:9000      # Túnel inverso (-R)
-kali-tunnel jump usuario@bastion 1081       # Salto Host -> Kali -> bastion (SOCKS5 :1081)
 kali-tunnel vpn 10.10.0.0/16                # Enrutar subred completa con sshuttle
 kali-tunnel list                            # Listar túneles activos
 kali-tunnel stop                            # Detener túneles autossh
+
+# Abrir manualmente Firefox aislado apuntando a un proxy ya abierto
+kali-browser socks 1080
+kali-browser socks 1081 http://127.0.0.1:8000
+kali-browser burp 8080
+kali-browser jump usuario@bastion 1081
 ```
 
 ## Seguridad
