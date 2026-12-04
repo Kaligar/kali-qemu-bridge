@@ -1,6 +1,8 @@
 # Configuración local (no subir credenciales ni datos privados)
 config.env
 *.local.env
+.env
+docker/.env
 
 # Llaves y secretos SSH
 id_*

@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kali-qemu-bridge"
+TARGET_FILE="${CFG_DIR}/target"
+SSH_CFG="${HOME}/.ssh/config"
+
+usage() {
+    cat <<'EOF'
+Uso: kali-target <accion> [args...]
+
+Cambia qué Kali usan kali-run, kali-burp, kali-tunnel y kali-browser:
+
+Acciones:
+  local                                    Usa tu VM local de QEMU (alias 'kali', 192.168.250.168)
+  remote                                   Usa tu Kali remoto en casa vía Tailscale (alias 'kali-remote')
+  set-remote <user@IP_TAILSCALE> [puerto]  Configura 'kali-remote' en ~/.ssh/config, copia tu llave y lo activa
+  status                                   Muestra el destino activo y prueba conectividad
+
+Ejemplos:
+  kali-target set-remote kali@100.94.63.109 2222
+  kali-target remote
+  kali-target local
+  kali-target status
+EOF
+}
+
+upsert_remote_block() {
+    local user="$1"
+    local host="$2"
+    local port="$3"
+    local tmp
+    tmp="$(mktemp)"
+    mkdir -p "${HOME}/.ssh"
+    chmod 700 "${HOME}/.ssh"
+    if [ -f "$SSH_CFG" ]; then
+        awk '
+            /^# >>> kali-qemu-bridge-remote >>>$/ { skip=1; next }
+            /^# <<< kali-qemu-bridge-remote <<<$/ { skip=0; next }
+            !skip { print }
+        ' "$SSH_CFG" > "$tmp"
+    fi
+    cat >> "$tmp" <<EOF
+# >>> kali-qemu-bridge-remote >>>
+Host kali-remote
+    HostName ${host}
+    User ${user}
+    Port ${port}
+    IdentityFile ~/.ssh/id_ed25519
+    Compression yes
+    ForwardX11 yes
+    ForwardX11Trusted yes
+    ForwardAgent yes
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%r@%h:%p
+    ControlPersist 10m
+# <<< kali-qemu-bridge-remote <<<
+EOF
+    mv "$tmp" "$SSH_CFG"
+    chmod 600 "$SSH_CFG"
+}
+
+cmd="${1:-status}"
+shift || true
+
+case "$cmd" in
+    local)
+        mkdir -p "$CFG_DIR"
+        echo "kali" > "$TARGET_FILE"
+        echo "[+] Destino activo: LOCAL (kali - QEMU)"
+        ;;
+    remote)
+        if ! grep -q "^Host kali-remote" "$SSH_CFG" 2>/dev/null; then
+            echo "[!] Aún no configuraste 'kali-remote'. Ejecuta primero:" >&2
+            echo "    kali-target set-remote usuario@IP_TAILSCALE [puerto]" >&2
+            exit 1
+        fi
+        mkdir -p "$CFG_DIR"
+        echo "kali-remote" > "$TARGET_FILE"
+        echo "[+] Destino activo: REMOTO (kali-remote - servidor en casa / Tailscale)"
+        ;;
+    set-remote)
+        spec="${1:?Falta usuario@IP_TAILSCALE (ej: kali@100.94.63.109)}"
+        port="${2:-22}"
+        if [[ "$spec" != *@* ]]; then
+            echo "[!] Formato inválido. Usa usuario@IP (ej: kali@100.94.63.109)" >&2
+            exit 1
+        fi
+        ruser="${spec%%@*}"
+        rhost="${spec#*@}"
+        upsert_remote_block "$ruser" "$rhost" "$port"
+        echo "[+] Perfil 'kali-remote' guardado (${ruser}@${rhost}:${port})."
+        if ! ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 kali-remote true 2>/dev/null; then
+            echo "[*] Copiando tu llave SSH a kali-remote (te pedirá contraseña una sola vez)..."
+            ssh-copy-id -i "${HOME}/.ssh/id_ed25519.pub" -p "$port" "${ruser}@${rhost}"
+        fi
+        mkdir -p "$CFG_DIR"
+        echo "kali-remote" > "$TARGET_FILE"
+        echo "[+] Destino activo cambiado a REMOTO (kali-remote)."
+        ;;
+    status)
+        active="kali"
+        [ -f "$TARGET_FILE" ] && active="$(cat "$TARGET_FILE")"
+        echo "Destino activo: ${active}"
+        ssh -G "$active" 2>/dev/null | grep -E "^(hostname|user|port) " | sed 's/^/  /'
+        if ssh -o BatchMode=yes -o ConnectTimeout=3 "$active" true 2>/dev/null; then
+            echo "Estado SSH: CONECTADO"
+        else
+            echo "Estado SSH: sin respuesta (apagado o sin conexión)"
+        fi
+        ;;
+    -h|--help)
+        usage
+        ;;
+    *)
+        usage
+        exit 1
+        ;;
+esac

@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KALI_ALIAS="${KALI_ALIAS:-kali}"
+TARGET_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/kali-qemu-bridge/target"
+if [ -z "${KALI_ALIAS:-}" ]; then
+    if [ -f "$TARGET_FILE" ]; then
+        KALI_ALIAS="$(cat "$TARGET_FILE")"
+    else
+        KALI_ALIAS="kali"
+    fi
+fi
 VM_NAME="${VM_NAME:-kali-linux}"
 
 ensure_kali() {
-    if ! ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
+    if ssh -o BatchMode=yes -o ConnectTimeout=3 "$KALI_ALIAS" true 2>/dev/null; then
+        return 0
+    fi
+    if [ "$KALI_ALIAS" = "kali" ] || [ "$KALI_ALIAS" = "$VM_NAME" ]; then
         state="$(virsh -c qemu:///system domstate "$VM_NAME" 2>/dev/null || echo unknown)"
         if [ "$state" != "running" ]; then
             echo "[*] Arrancando VM ${VM_NAME}..."
@@ -21,26 +31,37 @@ ensure_kali() {
             sleep 1
         done
         echo ""
-        echo "[!] No respondió SSH en ${KALI_ALIAS}. Verifica ssh.service dentro de Kali." >&2
-        exit 1
     fi
+    echo "[!] No respondió SSH en '${KALI_ALIAS}'. Revisa tu conexión (o Tailscale si usas modo remoto)." >&2
+    exit 1
 }
 
 if [ $# -lt 1 ]; then
     echo "Uso: kali-run [--xpra] <comando> [argumentos...]"
+    echo "Destino actual: ${KALI_ALIAS} (cámbialo con 'kali-target local|remote')"
     echo "Ejemplos:"
     echo "  kali-run burpsuite"
     echo "  kali-run wireshark"
-    echo "  kali-run firefox-esr"
-    echo "  kali-run --xpra burpsuite"
+    echo "  kali-run --xpra burpsuite   # recomendado desde la escuela / WAN"
     exit 1
 fi
 
 ensure_kali
 
+use_xpra=0
 if [ "$1" = "--xpra" ]; then
+    use_xpra=1
     shift
+elif [ "$KALI_ALIAS" = "kali-remote" ] && command -v xpra >/dev/null 2>&1; then
+    # En remoto (escuela/WAN), usar xpra automáticamente si existe en el servidor
+    if ssh -o BatchMode=yes "$KALI_ALIAS" "command -v xpra >/dev/null 2>&1"; then
+        use_xpra=1
+    fi
+fi
+
+if [ "$use_xpra" -eq 1 ]; then
+    echo "[*] Lanzando '$*' en ${KALI_ALIAS} vía xpra (sesión persistente y optimizada para WAN)..."
     exec xpra start "ssh://${KALI_ALIAS}/" --start-child="$*" --exit-with-children
 else
-    exec ssh -Y "$KALI_ALIAS" "$@"
+    exec ssh -YC "$KALI_ALIAS" "$@"
 fi

@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KALI_ALIAS="${KALI_ALIAS:-kali}"
+TARGET_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/kali-qemu-bridge/target"
+if [ -z "${KALI_ALIAS:-}" ]; then
+    if [ -f "$TARGET_FILE" ]; then
+        KALI_ALIAS="$(cat "$TARGET_FILE")"
+    else
+        KALI_ALIAS="kali"
+    fi
+fi
 OPEN_BROWSER=1
 
 if [ "${1:-}" = "--no-browser" ]; then
@@ -11,7 +18,7 @@ fi
 
 PORT="${1:-8080}"
 
-if ! ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
+if ! ssh -o BatchMode=yes -o ConnectTimeout=3 "$KALI_ALIAS" true 2>/dev/null; then
     kali-run true
 fi
 
@@ -29,5 +36,5 @@ if [ "$OPEN_BROWSER" -eq 1 ] && command -v kali-browser >/dev/null 2>&1; then
     (sleep 4 && kali-browser burp "$PORT") >/dev/null 2>&1 &
 fi
 
-echo "[*] Lanzando Burp Suite en ${KALI_ALIAS} (proxy local en 127.0.0.1:${PORT})..."
-exec ssh -Y "$KALI_ALIAS" "burpsuite"
+echo "[*] Lanzando Burp Suite en ${KALI_ALIAS} (carga en ${KALI_ALIAS}, proxy local en 127.0.0.1:${PORT})..."
+exec kali-run burpsuite

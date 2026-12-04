@@ -1,0 +1,21 @@
+services:
+  kali-remote:
+    build:
+      context: .
+      dockerfile: Dockerfile.kali
+    container_name: kali-remote
+    hostname: kali-remote
+    restart: unless-stopped
+    shm_size: "1g"
+    ports:
+      # Escucha SOLO en la interfaz de Tailscale (nunca en tu LAN/internet público)
+      - "${TAILSCALE_IP}:2222:22"
+    volumes:
+      - kali_home:/home/kali
+      - ./authorized_keys:/etc/kali-ssh/authorized_keys:ro
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+
+volumes:
+  kali_home:

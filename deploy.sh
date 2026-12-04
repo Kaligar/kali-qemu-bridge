@@ -20,10 +20,12 @@ usage() {
 Uso: ./deploy.sh [opciones]
 
 Opciones:
-  --all                   Configura host y luego aprovisiona Kali por SSH (defecto)
-  --host-only             Configura solo el host (CachyOS/Arch)
-  --kali-only [IP]        Aprovisiona solo la VM Kali (detecta IP por DHCP/fija si se omite)
-  -h, --help              Muestra esta ayuda
+  --all                                  Configura host y luego aprovisiona Kali local por SSH (defecto)
+  --host-only                            Configura solo el host (CachyOS/Arch)
+  --kali-only [IP]                       Aprovisiona solo la VM Kali local (detecta IP si se omite)
+  --remote <user@IP_TAILSCALE> [puerto]  Conecta un Kali remoto en tu servidor de casa (sin datacenter)
+  --home-server [--docker|--native]      Despliega el servidor Kali en casa con Tailscale
+  -h, --help                             Muestra esta ayuda
 
 Personalización:
   Copia config.env.example a config.env y ajusta IPs, usuarios o nombre de la VM.
@@ -41,6 +43,22 @@ while [ $# -gt 0 ]; do
                 shift
             fi
             shift
+            ;;
+        --remote)
+            MODE="remote"
+            REMOTE_SPEC="${2:?Falta usuario@IP_TAILSCALE}"
+            REMOTE_PORT="22"
+            shift 2
+            if [ $# -gt 0 ] && [[ "$1" != --* ]]; then
+                REMOTE_PORT="$1"
+                shift
+            fi
+            ;;
+        --home-server)
+            MODE="home-server"
+            shift
+            HOME_SERVER_ARGS=("$@")
+            break
             ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Opción desconocida: $1" >&2; usage; exit 1 ;;
@@ -141,5 +159,11 @@ case "$MODE" in
     all)
         bash "${REPO_DIR}/scripts/setup-host.sh"
         provision_kali
+        ;;
+    remote)
+        bash "${REPO_DIR}/bin/kali-target" set-remote "$REMOTE_SPEC" "$REMOTE_PORT"
+        ;;
+    home-server)
+        bash "${REPO_DIR}/scripts/setup-home-server.sh" "${HOME_SERVER_ARGS[@]}"
         ;;
 esac

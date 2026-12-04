@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KALI_ALIAS="${KALI_ALIAS:-kali}"
+TARGET_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/kali-qemu-bridge/target"
+if [ -z "${KALI_ALIAS:-}" ]; then
+    if [ -f "$TARGET_FILE" ]; then
+        KALI_ALIAS="$(cat "$TARGET_FILE")"
+    else
+        KALI_ALIAS="kali"
+    fi
+fi
 OPEN_BROWSER=1
 
 usage() {

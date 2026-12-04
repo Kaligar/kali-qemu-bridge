@@ -12,6 +12,7 @@ Despliegue automático e idempotente para conectar un host **Arch / CachyOS** co
   - Saltos encadenados (`ssh -J kali ...` / `ssh -J cachy ...`).
 - **Apps gráficas de Kali en el host**: `kali-run <app>` (por X11 Forwarding o `--xpra`) y `kali-burp` (túnel `autossh` en `127.0.0.1:8080` + ventana de Burp Suite corriendo en Kali + Firefox aislado ya apuntando al proxy).
 - **Navegador preconfigurado sin FoxyProxy**: `kali-browser` abre un perfil aislado de Firefox ya configurado con SOCKS5 (DNS remoto activado, DoH desactivado y soporte para `localhost` remoto) o proxy HTTP/HTTPS de Burp, sin modificar tu navegador diario.
+- **Modo Remoto / Servidor en casa sin datacenter (Tailscale + Xpra/Docker)**: despliega Kali en tu propia PC/servidor de casa (`./deploy.sh --home-server`) sin abrir puertos en el router y conéctate desde la escuela o cualquier Wi-Fi con `kali-target remote`. Toda la carga de CPU/RAM (Burp Suite, herramientas, etc.) corre en tu servidor de casa.
 - **Gestor de túneles a la mano**: `kali-tunnel` para SOCKS5 (`-D`), túnel local (`-L`), túnel inverso (`-R`), salto doble (`-J`) y enrutado de subredes (`sshuttle`).
 
 ## Estructura del repositorio
@@ -21,11 +22,14 @@ Despliegue automático e idempotente para conectar un host **Arch / CachyOS** co
 ├── bin/
 │   ├── kali-browser               # Abre Firefox aislado ya preconfigurado con el proxy SOCKS5/Burp
 │   ├── kali-burp                  # Túnel autossh :8080 + Burp Suite remoto + Firefox preconfigurado
-│   ├── kali-run                   # Ejecuta cualquier app GUI/CLI de Kali en el host
+│   ├── kali-run                   # Ejecuta cualquier app GUI/CLI de Kali (X11 local o Xpra en WAN)
+│   ├── kali-target                # Alterna entre Kali local (QEMU) y Kali remoto (servidor en casa)
 │   └── kali-tunnel                # Gestor rápido de túneles SSH/saltos + apertura automática de navegador
+├── docker/                        # Contenedor Kali persistente + Xpra + SSH solo por Tailscale
 ├── scripts/
+│   ├── setup-home-server.sh       # Despliega Kali remoto en tu PC/servidor de casa (Docker o nativo)
 │   ├── setup-host.sh              # Aprovisiona Arch/CachyOS (paquetes, libvirt, sshd, ~/.ssh)
-│   └── setup-kali.sh              # Aprovisiona Kali (sshd X11/TCP, IP fija NM, llave inversa)
+│   └── setup-kali.sh              # Aprovisiona Kali local (sshd X11/TCP, IP fija NM, llave inversa)
 ├── templates/                     # Plantillas XML de libvirt, sshd y ~/.ssh/config
 ├── config.env.example             # Variables configurables (IPs, usuarios, VM)
 └── deploy.sh                      # Punto de entrada único para el despliegue
@@ -82,6 +86,28 @@ kali-browser socks 1081 http://127.0.0.1:8000
 kali-browser burp 8080
 kali-browser jump usuario@bastion 1081
 ```
+
+## Kali remoto desde la escuela / servidor en casa (sin datacenter)
+
+Puedes correr tu Kali en cualquier PC vieja o servidor Linux en casa (por ejemplo un Debian) **sin contratar VPS ni abrir puertos en tu router**, usando **Tailscale** + **Xpra** (las ventanas gráficas como Burp Suite corren fluidas incluso en Wi-Fi de escuela y no se cierran si se corta la red):
+
+1. **En tu servidor de casa** (clona este repo y ejecuta):
+   ```bash
+   git clone https://github.com/Kaligar/kali-qemu-bridge.git
+   cd kali-qemu-bridge
+   # En Debian/Ubuntu/Arch levanta un contenedor Kali persistente solo en la IP de Tailscale (puerto 2222)
+   # Si el servidor ya es Kali nativo, usa --native
+   ./deploy.sh --home-server --docker --pubkey "TU_LLAVE_PUBLICA_SSH_DE_CACHYOS"
+   ```
+
+2. **En tu CachyOS (desde la escuela o cualquier red con Tailscale):**
+   ```bash
+   kali-target set-remote kali@100.X.Y.Z 2222   # conecta una vez y guarda el perfil
+   kali-target remote                            # cambia todos los comandos al servidor de casa
+   kali-burp                                     # Burp corre en casa vía Xpra; tú lo ves y navegas en CachyOS
+   kali-tunnel socks                             # navega con Firefox aislado saliendo desde tu casa
+   kali-target local                             # vuelve a tu VM local QEMU cuando quieras
+   ```
 
 ## Seguridad
 
