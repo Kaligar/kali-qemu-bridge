@@ -1,0 +1,8 @@
+# Escucha únicamente en la interfaz interna de libvirt (no expone SSH al Wi-Fi/LAN)
+ListenAddress __HOST_IP__
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowUsers __HOST_USER__
+AllowTcpForwarding yes
+X11Forwarding yes

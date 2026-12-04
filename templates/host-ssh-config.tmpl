@@ -1,0 +1,42 @@
+# >>> kali-qemu-bridge >>>
+# Conexión principal a Kali (QEMU - red interna virbr0, IP fija)
+Host __KALI_ALIAS__ __VM_NAME__
+    HostName __KALI_IP__
+    User __KALI_USER__
+    IdentityFile ~/.ssh/id_ed25519
+    ForwardX11 yes
+    ForwardX11Trusted yes
+    ForwardAgent yes
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%r@%h:%p
+    ControlPersist 10m
+
+# Perfil con proxy de Burp Suite en 127.0.0.1:8080
+Host __KALI_ALIAS__-burp
+    HostName __KALI_IP__
+    User __KALI_USER__
+    IdentityFile ~/.ssh/id_ed25519
+    ForwardX11 yes
+    ForwardX11Trusted yes
+    LocalForward 127.0.0.1:8080 127.0.0.1:8080
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+
+# Perfil con túnel SOCKS5 dinámico en 127.0.0.1:1080
+Host __KALI_ALIAS__-socks
+    HostName __KALI_IP__
+    User __KALI_USER__
+    IdentityFile ~/.ssh/id_ed25519
+    DynamicForward 127.0.0.1:1080
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+
+# Ejemplo de salto (ProxyJump): Host -> Kali -> Bastión/Objetivo
+# Host salto-auditoria
+#     HostName 10.10.10.10
+#     User usuario
+#     ProxyJump __KALI_ALIAS__
+#     DynamicForward 127.0.0.1:1081
+# <<< kali-qemu-bridge <<<

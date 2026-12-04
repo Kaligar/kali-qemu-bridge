@@ -1,0 +1,15 @@
+# >>> kali-qemu-bridge >>>
+Host __HOST_ALIAS__ cachyos
+    HostName __HOST_IP__
+    User __HOST_USER__
+    IdentityFile ~/.ssh/id_ed25519
+    ForwardAgent yes
+    ServerAliveInterval 15
+    ServerAliveCountMax 3
+
+# Ejemplo de salto: Kali -> Host -> Otro equipo
+# Host destino-via-host
+#     HostName 192.168.1.50
+#     User usuario
+#     ProxyJump __HOST_ALIAS__
+# <<< kali-qemu-bridge <<<

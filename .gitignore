@@ -1,0 +1,17 @@
+# Configuración local (no subir credenciales ni datos privados)
+config.env
+*.local.env
+
+# Llaves y secretos SSH
+id_*
+*.key
+*.pem
+*.pub
+authorized_keys
+known_hosts
+
+# Temporales y backups
+*.bak
+*.tmp
+*~
+.DS_Store

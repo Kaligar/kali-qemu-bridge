@@ -1,0 +1,7 @@
+[Unit]
+After=libvirtd.service
+Wants=libvirtd.service
+
+[Service]
+Restart=on-failure
+RestartSec=3

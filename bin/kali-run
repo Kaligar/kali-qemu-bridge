@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KALI_ALIAS="${KALI_ALIAS:-kali}"
+VM_NAME="${VM_NAME:-kali-linux}"
+
+ensure_kali() {
+    if ! ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
+        state="$(virsh -c qemu:///system domstate "$VM_NAME" 2>/dev/null || echo unknown)"
+        if [ "$state" != "running" ]; then
+            echo "[*] Arrancando VM ${VM_NAME}..."
+            virsh -c qemu:///system start "$VM_NAME" >/dev/null
+        fi
+        echo -n "[*] Esperando SSH en ${KALI_ALIAS}"
+        for _ in $(seq 1 45); do
+            if ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
+                echo " listo."
+                return 0
+            fi
+            echo -n "."
+            sleep 1
+        done
+        echo ""
+        echo "[!] No respondió SSH en ${KALI_ALIAS}. Verifica ssh.service dentro de Kali." >&2
+        exit 1
+    fi
+}
+
+if [ $# -lt 1 ]; then
+    echo "Uso: kali-run [--xpra] <comando> [argumentos...]"
+    echo "Ejemplos:"
+    echo "  kali-run burpsuite"
+    echo "  kali-run wireshark"
+    echo "  kali-run firefox-esr"
+    echo "  kali-run --xpra burpsuite"
+    exit 1
+fi
+
+ensure_kali
+
+if [ "$1" = "--xpra" ]; then
+    shift
+    exec xpra start "ssh://${KALI_ALIAS}/" --start-child="$*" --exit-with-children
+else
+    exec ssh -Y "$KALI_ALIAS" "$@"
+fi

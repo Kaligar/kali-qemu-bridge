@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KALI_ALIAS="${KALI_ALIAS:-kali}"
+PORT="${1:-8080}"
+
+if ! ssh -o BatchMode=yes -o ConnectTimeout=2 "$KALI_ALIAS" true 2>/dev/null; then
+    kali-run true
+fi
+
+if ! ss -tln | grep -q "127.0.0.1:${PORT} "; then
+    echo "[*] Abriendo túnel autossh 127.0.0.1:${PORT} -> ${KALI_ALIAS}:127.0.0.1:${PORT}..."
+    AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
+        -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
+        -o "ExitOnForwardFailure=yes" \
+        -L "127.0.0.1:${PORT}:127.0.0.1:${PORT}" "$KALI_ALIAS"
+else
+    echo "[*] Túnel en 127.0.0.1:${PORT} ya activo."
+fi
+
+echo "[*] Lanzando Burp Suite en ${KALI_ALIAS} (proxy local en 127.0.0.1:${PORT})..."
+exec ssh -Y "$KALI_ALIAS" "burpsuite"
