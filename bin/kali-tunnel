@@ -78,10 +78,19 @@ case "$cmd" in
         port="${2:-1081}"
         ensure_kali
         if ! ss -tln | grep -q "127.0.0.1:${port} "; then
-            AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
-                -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
-                -o "ExitOnForwardFailure=yes" \
-                -J "$KALI_ALIAS" -D "127.0.0.1:${port}" "$target"
+            if ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -J "$KALI_ALIAS" "$target" true 2>/dev/null; then
+                AUTOSSH_GATETIME=0 autossh -M 0 -f -N \
+                    -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
+                    -o "ExitOnForwardFailure=yes" \
+                    -J "$KALI_ALIAS" -D "127.0.0.1:${port}" "$target"
+            else
+                echo "[*] ${target} requiere contraseña (o primera conexión); autenticando túnel SSH..."
+                ssh -f -N \
+                    -o "StrictHostKeyChecking=accept-new" \
+                    -o "ServerAliveInterval=15" -o "ServerAliveCountMax=3" \
+                    -o "ExitOnForwardFailure=yes" \
+                    -J "$KALI_ALIAS" -D "127.0.0.1:${port}" "$target"
+            fi
             echo "[+] Salto Host -> ${KALI_ALIAS} -> ${target} activo (SOCKS5 en 127.0.0.1:${port})"
         else
             echo "[*] Túnel en 127.0.0.1:${port} ya estaba activo."
@@ -103,7 +112,8 @@ case "$cmd" in
         ;;
     stop)
         pkill -f "autossh.*${KALI_ALIAS}" 2>/dev/null || true
-        echo "[+] Túneles autossh detenidos."
+        pkill -f "ssh -f -N.*-J ${KALI_ALIAS}" 2>/dev/null || true
+        echo "[+] Túneles detenidos."
         ;;
     *)
         usage
